@@ -16,7 +16,6 @@ type Service struct {
 	hoists      map[string]*model.Hoist
 	opening     *opening.Service
 	alarm       *alarm.Service
-	cache       map[string]int
 	driving     map[string]bool
 	positioner  Positioner
 	pollInterval time.Duration
@@ -27,7 +26,6 @@ func NewService(op *opening.Service, alarms *alarm.Service) *Service {
 		hoists:      make(map[string]*model.Hoist),
 		opening:     op,
 		alarm:       alarms,
-		cache:       make(map[string]int),
 		driving:     make(map[string]bool),
 		positioner:  defaultPositioner{},
 		pollInterval: time.Millisecond,
@@ -101,13 +99,11 @@ func (s *Service) Force(gateID string) float64 {
 
 
 func (s *Service) openingPercent(gateID string) int {
-	if v, ok := s.cache[gateID]; ok {
-		return v
-	}
+	// Always read the latest telemetry sample so that protection checks
+	// reflect the current opening instead of a stale cached value.
 	sample, ok := s.opening.Latest(gateID)
 	if !ok {
 		return 0
 	}
-	s.cache[gateID] = sample.Percent
 	return sample.Percent
 }
