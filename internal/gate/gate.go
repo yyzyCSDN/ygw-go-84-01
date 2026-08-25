@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -9,6 +10,12 @@ import (
 	"gatehoist/internal/model"
 	"gatehoist/internal/record"
 )
+
+// defaultCloseRetries is the number of times Close re-issues the drive command
+// before giving up and reporting a close failure. Closing is safety-critical
+// (a gate that does not close lets water keep rising), so a transient drive
+// failure is retried rather than reported as a finished close.
+const defaultCloseRetries = 3
 
 type Service struct {
 	mu          sync.Mutex
@@ -159,11 +166,42 @@ func (s *Service) Close(gateID string) error {
 	if !ok {
 		return model.ErrUnknownGate
 	}
+	if !s.hoists.Ready(gateID) {
+		s.recorder.WriteEvent(model.Event{Kind: "gate_close_blocked", GateID: gateID, Detail: "hoist not ready"})
+		return model.ErrOverload
+	}
 	_ = s.recorder.RecordRun(gateID, "close")
 	s.transition(g, model.GateClosing)
-	_ = s.hoists.Drive(gateID, model.DriveClose, s.driveBudget)
-	s.transition(g, model.GateClosed)
-	return nil
+
+	// Closing is safety-critical: a gate that does not actually close lets the
+	// water level keep rising. A drive attempt can fail transitively (timeout,
+	// hoist reset), so re-issue it up to defaultCloseRetries times before
+	// giving up. Only a drive that reports success marks the gate closed.
+	var lastErr error
+	for attempt := 1; attempt <= defaultCloseRetries; attempt++ {
+		err := s.hoists.Drive(gateID, model.DriveClose, s.driveBudget)
+		if err == nil {
+			s.transition(g, model.GateClosed)
+			return nil
+		}
+		lastErr = err
+		s.recorder.WriteEvent(model.Event{
+			Kind:   "gate_close_retry",
+			GateID: gateID,
+			Detail: fmt.Sprintf("attempt %d/%d failed: %s", attempt, defaultCloseRetries, err.Error()),
+		})
+	}
+
+	// All retries exhausted: do NOT mark the gate closed. Report the failure
+	// truthfully and raise an alarm so the un-moved gate is visible.
+	s.transition(g, model.GateFault)
+	s.alarms.Raise(gateID, model.AlarmCloseFailed, lastErr.Error())
+	if lastErr == model.ErrDriveTimeout {
+		s.recorder.WriteEvent(model.Event{Kind: "gate_close_timeout", GateID: gateID, Detail: lastErr.Error()})
+	} else {
+		s.recorder.WriteEvent(model.Event{Kind: "gate_close_failed", GateID: gateID, Detail: lastErr.Error()})
+	}
+	return fmt.Errorf("%w: %s", model.ErrCloseFailed, lastErr.Error())
 }
 
 func (s *Service) Reset(gateID string) error {
