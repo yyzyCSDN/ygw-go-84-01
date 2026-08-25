@@ -9,11 +9,18 @@ import (
 func (s *Service) SetTarget(target int) error {
 	gateIDs := s.gates.List()
 	newSeq := buildSequence(gateIDs, target)
+	hash := sequenceHash(newSeq)
 	s.mu.Lock()
 	s.target = target
 	s.sequence = newSeq
+	// 目标变化会生成新的启闭顺序；仅当顺序确实改变时才重新下发，避免对同一目标重复动作。
+	changed := hash != s.lastHash
+	s.lastHash = hash
 	s.mu.Unlock()
-	return nil
+	if !changed {
+		return nil
+	}
+	return s.Dispatch()
 }
 
 func (s *Service) Dispatch() error {
