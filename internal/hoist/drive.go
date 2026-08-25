@@ -35,10 +35,25 @@ func (s *Service) Drive(gateID string, dir model.DriveDirection, budget time.Dur
 			return s.finishDrive(h, dir)
 		}
 		if time.Now().After(deadline) {
-			return nil
+			// The in-position receipt never came back. Reset the hoist so it
+			// releases the gate instead of stranding it half-open, and signal
+			// the timeout so the caller faults the gate and may re-issue the
+			// drive once it has been recovered.
+			s.resetDrive(h)
+			return model.ErrDriveTimeout
 		}
 		time.Sleep(s.pollInterval)
 	}
+}
+
+// resetDrive releases the hoist after the in-position receipt failed to arrive
+// within the drive budget. The holding force is dropped and the state is
+// normalized so the hoist is free to be re-driven once the gate has recovered.
+func (s *Service) resetDrive(h *model.Hoist) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h.Force = 0
+	h.State = model.HoistNormal
 }
 
 func (s *Service) getHoist(gateID string) (*model.Hoist, bool) {
