@@ -30,6 +30,11 @@ func (s *Service) Dispatch() error {
 	s.mu.Unlock()
 	changed := false
 	for _, cmd := range seq {
+		// 值班员现场手动控制该闸门时，编排让位：不下发驱动，避免覆盖手动操作。
+		if s.manualHeld(cmd.GateID) {
+			s.recorder.WriteEvent(model.Event{Kind: "flood_manual_skip", GateID: cmd.GateID, Detail: "manual override active, dispatch yields"})
+			continue
+		}
 		desired := cmd.Opening > 0
 		currentlyOpen := s.gates.IsOpen(cmd.GateID)
 		if desired && !currentlyOpen {
@@ -72,4 +77,11 @@ func (s *Service) WaitForPosition(gateID string, budget time.Duration) error {
 
 func (s *Service) positionReached(gateID string) bool {
 	return s.gates.IsSettled(gateID)
+}
+
+// manualHeld 报告闸门是否处于值班员现场手动控制。
+// 编排在手动期间必须让位，避免自动下发动作覆盖手动操作。
+func (s *Service) manualHeld(gateID string) bool {
+	manual, ok := s.gates.Manual(gateID)
+	return ok && manual
 }
