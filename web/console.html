@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>GateHoistControl 闸门启闭控制台</title>
+<style>
+body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f4f6f8; color: #222; }
+h1 { font-size: 20px; }
+.panel { background: #fff; border: 1px solid #d9dee3; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; }
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border: 1px solid #e2e6ea; padding: 6px 8px; text-align: left; }
+th { background: #eef1f4; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; color: #fff; }
+.green { background: #2f9e44; }
+.red { background: #d6336c; }
+.gray { background: #868e96; }
+button { padding: 6px 12px; margin-right: 8px; border: 1px solid #c6ccd2; background: #fff; border-radius: 4px; cursor: pointer; }
+input, select { padding: 5px 8px; margin-right: 8px; border: 1px solid #c6ccd2; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>GateHoistControl 闸门启闭控制台</h1>
+<div class="panel">
+  <h2>闸门状态</h2>
+  <table id="gates"><tr><th>闸门</th><th>状态</th><th>开度</th><th>手动</th></tr></table>
+</div>
+<div class="panel">
+  <h2>控制</h2>
+  <input id="gateId" value="gate1">
+  <button id="btnOpen">开闸</button>
+  <button id="btnClose">关闸</button>
+  <button id="btnManual">切换手动</button>
+</div>
+<div class="panel">
+  <h2>泄洪量目标</h2>
+  <input id="target" value="1">
+  <button id="btnTarget">下发目标</button>
+</div>
+<script>
+async function refresh() {
+  const res = await fetch('/api/v1/gates');
+  const rows = await res.json();
+  const tbody = document.querySelector('#gates');
+  tbody.innerHTML = '<tr><th>闸门</th><th>状态</th><th>开度</th><th>手动</th></tr>';
+  for (const g of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + g.id + '</td><td>' + g.state + '</td><td>' + g.opening + '</td><td>' + g.manual + '</td>';
+    tbody.appendChild(tr);
+  }
+}
+function post(path) {
+  fetch(path, { method: 'POST' }).then(refresh);
+}
+document.querySelector('#btnOpen').onclick = () => post('/api/v1/gates/open?id=' + encodeURIComponent(document.querySelector('#gateId').value));
+document.querySelector('#btnClose').onclick = () => post('/api/v1/gates/close?id=' + encodeURIComponent(document.querySelector('#gateId').value));
+document.querySelector('#btnManual').onclick = () => post('/api/v1/gates/manual?id=' + encodeURIComponent(document.querySelector('#gateId').value) + '&manual=true');
+document.querySelector('#btnTarget').onclick = () => post('/api/v1/flood/target?target=' + encodeURIComponent(document.querySelector('#target').value));
+setInterval(refresh, 2000);
+refresh();
+</script>
+</body>
+</html>
